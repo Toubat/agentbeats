@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import time
 import asyncio
-import uvicorn
-import requests
 import subprocess
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import FastAPI, HTTPException, Request
+import requests
+import uvicorn
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from agentbeats.utils.agents import get_agent_card
@@ -29,9 +28,9 @@ class BeatsAgentLauncher:
     """
     Agent Launcher for AgentBeats.
     Use a separate server to manage agent processes.
-    When reset signal is received, it will restart the agent process 
+    When reset signal is received, it will restart the agent process
     and notify the backend when the agent is ready.
-    E.g. 
+    E.g.
         Launcher serves on http://localhost:8000
         Agent runs on http://localhost:8001
         Post to http://localhost:8000/reset with JSON
@@ -53,7 +52,7 @@ class BeatsAgentLauncher:
         model_type: str,
         model_name: str,
         mcp_list: List[str],
-        tool_list: List[str]
+        tool_list: List[str],
     ) -> None:
         # agent settings
         self.agent_card = Path(agent_card).expanduser().resolve()
@@ -86,15 +85,19 @@ class BeatsAgentLauncher:
             "agentbeats",
             "run_agent",
             str(self.agent_card),
-            "--agent_host", self.agent_host,
-            "--agent_port", str(self.agent_port),
-            "--model_type", self.model_type,
-            "--model_name", self.model_name,
+            "--agent_host",
+            self.agent_host,
+            "--agent_port",
+            str(self.agent_port),
+            "--model_type",
+            self.model_type,
+            "--model_name",
+            self.model_name,
         ]
 
         for url in self.mcp_list:
             cmd.extend(["--mcp", url])
-        
+
         for tool in self.tool_file:
             cmd.extend(["--tool", tool])
 
@@ -117,12 +120,14 @@ class BeatsAgentLauncher:
         """Background task to wait for agent to be ready and notify backend."""
         max_attempts = 30  # Maximum 60 seconds (30 * 2s)
         attempt = 0
-        
+
         while attempt < max_attempts:
             await asyncio.sleep(2)  # Wait 2 seconds between checks
             attempt += 1
 
-            agent_card = await get_agent_card(f"http://{self.agent_host}:{self.agent_port}")
+            agent_card = await get_agent_card(
+                f"http://{self.agent_host}:{self.agent_port}"
+            )
             if agent_card:
                 try:
                     requests.put(
@@ -130,13 +135,17 @@ class BeatsAgentLauncher:
                         json={"ready": True},
                         timeout=5,
                     )
-                    print(f"[Launcher] Successfully notified backend that agent {agent_id} is ready")
+                    print(
+                        f"[Launcher] Successfully notified backend that agent {agent_id} is ready"
+                    )
                     return
                 except requests.RequestException as e:
                     print(f"[Launcher] WARNING: failed to notify backend: {e}")
                     return
-        
-        print(f"[Launcher] WARNING: Agent {agent_id} did not become ready within timeout")
+
+        print(
+            f"[Launcher] WARNING: Agent {agent_id} did not become ready within timeout"
+        )
 
     # reset router
     async def _reset_endpoint(self, payload: _SignalPayload) -> dict:
@@ -146,7 +155,7 @@ class BeatsAgentLauncher:
         async with self._state_lock:
             self._terminate_agent()
             self._agent_proc = self._start_agent()
-            
+
             # Start background task to check agent readiness and notify backend
             asyncio.create_task(
                 self._wait_for_agent_and_notify(payload.backend_url, payload.agent_id)
@@ -154,7 +163,6 @@ class BeatsAgentLauncher:
 
             return {"status": "restarting", "pid": self._agent_proc.pid}
 
-    
     def _build_app(self) -> FastAPI:
         app = FastAPI(title="Agent Launcher", version="1.0.0")
 
@@ -165,8 +173,10 @@ class BeatsAgentLauncher:
         @app.get("/status")
         async def _status():
             if self._agent_proc and self._agent_proc.poll() is None:
-                return {"status":   "server up, with agent running", 
-                        "pid":      self._agent_proc.pid}
+                return {
+                    "status": "server up, with agent running",
+                    "pid": self._agent_proc.pid,
+                }
             else:
                 return {"status": "server up, no agents running"}
 

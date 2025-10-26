@@ -1,15 +1,15 @@
 import asyncio
 import logging
-from typing import Dict, Any, List
-from fastapi import APIRouter, HTTPException, status, Depends
-from pydantic import BaseModel, Field
-from typing import Literal
-from agents import Agent, Runner
-import httpx
+from typing import Any, Dict, List, Literal
 
-from ..db.storage import db
+import httpx
+from agents import Agent, Runner
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
+
 from ..a2a_client import a2a_client
 from ..auth.middleware import get_current_user, get_optional_user
+from ..db.storage import db
 from ..services.match_storage import MatchStorage
 from ..services.role_matcher import RoleMatcher
 
@@ -39,9 +39,7 @@ match_storage = MatchStorage()
 role_matcher = RoleMatcher()
 
 
-async def analyze_agent_matches_async(
-    agent_id: str, current_user: Dict[str, Any]
-):
+async def analyze_agent_matches_async(agent_id: str, current_user: Dict[str, Any]):
     """Asynchronously analyze and store role matches for a newly registered agent."""
     try:
         # Get the agent
@@ -57,8 +55,7 @@ async def analyze_agent_matches_async(
             other_agents = [
                 a
                 for a in db.list("agents")
-                if not a["register_info"]["is_green"]
-                and a["agent_id"] != agent_id
+                if not a["register_info"]["is_green"] and a["agent_id"] != agent_id
             ]
         else:
             # Non-green agent: analyze against all green agents
@@ -74,9 +71,7 @@ async def analyze_agent_matches_async(
             other_alias = other_agent["register_info"]["alias"]
 
             # Validate agent cards exist
-            if not agent.get("agent_card") or not other_agent.get(
-                "agent_card"
-            ):
+            if not agent.get("agent_card") or not other_agent.get("agent_card"):
                 continue
 
             try:
@@ -98,15 +93,11 @@ async def analyze_agent_matches_async(
                             "other_agent_id": other_agent["agent_id"],
                             "matched_roles": result["matched_roles"],
                             "reasons": result["reasons"],
-                            "confidence_score": result.get(
-                                "confidence_score", 0.0
-                            ),
+                            "confidence_score": result.get("confidence_score", 0.0),
                             "created_by": current_user["id"],
                         }
 
-                        created_match = match_storage.create_match(
-                            match_record
-                        )
+                        created_match = match_storage.create_match(match_record)
                         matches_created.append(created_match)
                 else:
                     # Other agent vs green agent's requirements
@@ -125,15 +116,11 @@ async def analyze_agent_matches_async(
                             "other_agent_id": agent_id,
                             "matched_roles": result["matched_roles"],
                             "reasons": result["reasons"],
-                            "confidence_score": result.get(
-                                "confidence_score", 0.0
-                            ),
+                            "confidence_score": result.get("confidence_score", 0.0),
                             "created_by": current_user["id"],
                         }
 
-                        created_match = match_storage.create_match(
-                            match_record
-                        )
+                        created_match = match_storage.create_match(match_record)
                         matches_created.append(created_match)
 
             except Exception as e:
@@ -193,7 +180,7 @@ async def register_agent(
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     """Register a new agent."""
-    agent_registration_logger.info(f"🚀 Agent registration request received")
+    agent_registration_logger.info("🚀 Agent registration request received")
     agent_registration_logger.info(
         f"📋 Registration info: alias={agent_info.get('alias', 'N/A')}, is_green={agent_info.get('is_green', 'N/A')}"
     )
@@ -224,10 +211,7 @@ async def register_agent(
         #     )
 
         # Green agent must provide participant_requirements
-        if (
-            agent_info["is_green"]
-            and "participant_requirements" not in agent_info
-        ):
+        if agent_info["is_green"] and "participant_requirements" not in agent_info:
             raise HTTPException(
                 status_code=400,
                 detail="Green agents must provide participant_requirements",
@@ -297,30 +281,22 @@ async def register_agent(
         }
 
         # Save to database
-        agent_registration_logger.info(f"💾 Saving agent to database...")
+        agent_registration_logger.info("💾 Saving agent to database...")
         created_agent = db.create("agents", agent_record)
         agent_registration_logger.info(
             f"✅ Agent saved with ID: {created_agent['agent_id']}"
         )
 
         # Trigger role matching analysis asynchronously
-        agent_registration_logger.info(
-            f"🔄 Triggering role matching analysis..."
-        )
+        agent_registration_logger.info("🔄 Triggering role matching analysis...")
         try:
             asyncio.create_task(
-                analyze_agent_matches_async(
-                    created_agent["agent_id"], current_user
-                )
+                analyze_agent_matches_async(created_agent["agent_id"], current_user)
             )
-            agent_registration_logger.info(
-                f"✅ Role analysis task created successfully"
-            )
+            agent_registration_logger.info("✅ Role analysis task created successfully")
         except Exception as e:
             # Log error but don't fail registration
-            agent_registration_logger.warning(
-                f"⚠️ Failed to trigger role analysis: {e}"
-            )
+            agent_registration_logger.warning(f"⚠️ Failed to trigger role analysis: {e}")
 
         return created_agent
     except HTTPException:
@@ -415,17 +391,11 @@ async def list_agents(
         if current_user:
             # Show user's own agents first, then public agents (no user_id)
             user_agents = [
-                agent
-                for agent in agents
-                if agent.get("user_id") == current_user["id"]
+                agent for agent in agents if agent.get("user_id") == current_user["id"]
             ]
-            public_agents = [
-                agent for agent in agents if not agent.get("user_id")
-            ]
+            public_agents = [agent for agent in agents if not agent.get("user_id")]
             dev_agents = [
-                agent
-                for agent in agents
-                if agent.get("user_id") == "dev-user-id"
+                agent for agent in agents if agent.get("user_id") == "dev-user-id"
             ]
             agents = user_agents + public_agents + dev_agents
         else:
@@ -437,9 +407,7 @@ async def list_agents(
 
         return agents
     except Exception as e:
-        raise HTTPException(
-            status_code=500, detail=f"Error listing agents: {str(e)}"
-        )
+        raise HTTPException(status_code=500, detail=f"Error listing agents: {str(e)}")
 
 
 @router.get("/agents/my")
@@ -451,9 +419,7 @@ async def get_my_agents(
     try:
         agents = db.list("agents")
         user_agents = [
-            agent
-            for agent in agents
-            if agent.get("user_id") == current_user["id"]
+            agent for agent in agents if agent.get("user_id") == current_user["id"]
         ]
 
         if check_liveness:
@@ -483,9 +449,7 @@ def get_agent(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(
-            status_code=500, detail=f"Error retrieving agent: {str(e)}"
-        )
+        raise HTTPException(status_code=500, detail=f"Error retrieving agent: {str(e)}")
 
 
 @router.delete("/agents/{agent_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -527,9 +491,7 @@ def delete_agent(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(
-            status_code=500, detail=f"Error deleting agent: {str(e)}"
-        )
+        raise HTTPException(status_code=500, detail=f"Error deleting agent: {str(e)}")
 
 
 @router.put("/agents/{agent_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -580,9 +542,7 @@ def update_agent(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(
-            status_code=500, detail=f"Error updating agent: {str(e)}"
-        )
+        raise HTTPException(status_code=500, detail=f"Error updating agent: {str(e)}")
 
 
 @router.post("/mcp/agents/{agent_id}/card")
@@ -618,9 +578,7 @@ async def get_agent_card(request: Dict[str, Any]):
 
         agent_url = request["agent_url"]
         if not agent_url:
-            raise HTTPException(
-                status_code=400, detail="agent_url cannot be empty"
-            )
+            raise HTTPException(status_code=400, detail="agent_url cannot be empty")
 
         # Get agent card from the agent_url using a2a_client
         agent_card = await a2a_client.get_agent_card(agent_url)
@@ -659,13 +617,15 @@ class ParticipantRequirement(BaseModel):
 
 class AnalyzeResult(BaseModel):
     is_green: bool
-    "Whether the agent is a green agent (i.e. judge or coordinator)",
+    ("Whether the agent is a green agent (i.e. judge or coordinator)",)
 
     participant_requirements: list[ParticipantRequirement]
-    "List of participant requirements for the participant agents.",
+    ("List of participant requirements for the participant agents.",)
 
     battle_timeout: int
-    "Battle timeout in seconds. If not specified in the agent card, default to 300 seconds.",
+    (
+        "Battle timeout in seconds. If not specified in the agent card, default to 300 seconds.",
+    )
 
 
 @router.post("/agents/analyze_card")
@@ -679,9 +639,7 @@ async def analyze_agent_card(request: Dict[str, Any]):
 
         agent_card = request["agent_card"]
         if not agent_card:
-            raise HTTPException(
-                status_code=400, detail="agent_card cannot be empty"
-            )
+            raise HTTPException(status_code=400, detail="agent_card cannot be empty")
 
         analyze_agent = Agent(
             name="Agent Card Analyzer",
@@ -735,9 +693,7 @@ async def check_launcher_status(request: Dict[str, Any]):
 
         launcher_url = request["launcher_url"]
         if not launcher_url:
-            raise HTTPException(
-                status_code=400, detail="launcher_url cannot be empty"
-            )
+            raise HTTPException(status_code=400, detail="launcher_url cannot be empty")
 
         launcher_url_clean = launcher_url.rstrip("/")
 
@@ -747,9 +703,7 @@ async def check_launcher_status(request: Dict[str, Any]):
             if response.status_code == 200:
                 try:
                     data = response.json()
-                    is_online = (
-                        data.get("status") == "server up, with agent running"
-                    )
+                    is_online = data.get("status") == "server up, with agent running"
                 except:
                     is_online = False
             else:

@@ -4,47 +4,45 @@
 AgentBeats SDK implementation for the AgentBeats platform.
 """
 
-import os
-import json
-import tomllib
-import uvicorn
 import functools
-from typing import *
 import inspect
+import json
 import logging
+import os
+import tomllib
+from typing import *
+
+import uvicorn
 
 logger = logging.getLogger(__name__)
 
 
+from a2a.server.agent_execution import AgentExecutor, RequestContext
+from a2a.server.apps import A2AStarletteApplication
+from a2a.server.events import EventQueue
+from a2a.server.request_handlers import DefaultRequestHandler
+from a2a.server.tasks import InMemoryTaskStore, TaskUpdater
+from a2a.types import AgentCard, Part, TaskState, TextPart
+from a2a.utils import new_agent_text_message, new_task
 from agents import (
     Agent,
-    Runner,
-    function_tool,
     Model,
     ModelProvider,
     OpenAIChatCompletionsModel,
+    Runner,
+    function_tool,
     set_tracing_disabled,
-    RunHooks,
 )
 from agents.mcp import MCPServerSse
 from openai import AsyncOpenAI
 
-from a2a.server.apps import A2AStarletteApplication
-from a2a.server.tasks import TaskUpdater, InMemoryTaskStore
-from a2a.server.agent_execution import AgentExecutor, RequestContext
-from a2a.server.request_handlers import DefaultRequestHandler
-from a2a.server.events import EventQueue
-from a2a.utils import new_task, new_agent_text_message
-from a2a.types import Part, TextPart, TaskState, AgentCard
-
 from .logging import (
-    update_battle_process,
-    set_battle_context,
+    get_backend_url,
     get_battle_context,
     get_battle_id,
-    get_agent_id,
     get_frontend_agent_name,
-    get_backend_url,
+    set_battle_context,
+    update_battle_process,
 )
 
 # class AgentBeatsHook(RunHooks):
@@ -88,9 +86,7 @@ def create_agent(
 
     # openai agents, e.g. "o4-mini"
     if model_type == "openai":
-        OPENAI_API_KEY = os.getenv(
-            "OPENAI_API_KEY"
-        ).strip()  # in case of empty \n
+        OPENAI_API_KEY = os.getenv("OPENAI_API_KEY").strip()  # in case of empty \n
         if not OPENAI_API_KEY:
             raise ValueError("OPENAI_API_KEY is not set")
 
@@ -114,9 +110,7 @@ def create_agent(
         openrouter_model_provider = OpenRouterModelProvider()
         return Agent(
             **agent_args,
-            model=openrouter_model_provider.get_model(
-                model_name, openrouter_client
-            ),
+            model=openrouter_model_provider.get_model(model_name, openrouter_client),
         )
 
     # no matching agents
@@ -127,9 +121,7 @@ def create_agent(
 class OpenRouterModelProvider(ModelProvider):
     """Provider for OpenRouter models, allowing dynamic model in openai-agents."""
 
-    def get_model(
-        self, model_name: str, openrouter_client: AsyncOpenAI
-    ) -> Model:
+    def get_model(self, model_name: str, openrouter_client: AsyncOpenAI) -> Model:
         return OpenAIChatCompletionsModel(
             model=model_name, openai_client=openrouter_client
         )
@@ -260,16 +252,10 @@ class AgentBeatsExecutor(AgentExecutor):
         self.AGENT_PROMPT = str(agent_card_json["description"])
         self.AGENT_PROMPT += "\n\n"
         if "skills" in agent_card_json:
-            self.AGENT_PROMPT += (
-                "Here are your skills defined in your agent card:\n"
-            )
-            self.AGENT_PROMPT += json.dumps(
-                agent_card_json["skills"], indent=2
-            )
+            self.AGENT_PROMPT += "Here are your skills defined in your agent card:\n"
+            self.AGENT_PROMPT += json.dumps(agent_card_json["skills"], indent=2)
             self.AGENT_PROMPT += "\n\n"
-            self.AGENT_PROMPT += (
-                "You should use these skills to help the user.\n"
-            )
+            self.AGENT_PROMPT += "You should use these skills to help the user.\n"
         self.AGENT_PROMPT += "Above is your system prompt. Please respond accordingly. The below will be your user input: \n"
 
         self.main_agent = None
@@ -292,8 +278,7 @@ class AgentBeatsExecutor(AgentExecutor):
                     message=f"Calling tool {tool_fn.__name__}",
                     detail=params_json,
                     reported_by=(
-                        get_frontend_agent_name()
-                        + " (agentbeats sdk toolcall hooks)"
+                        get_frontend_agent_name() + " (agentbeats sdk toolcall hooks)"
                     ),
                 )
             except Exception:
@@ -307,9 +292,7 @@ class AgentBeatsExecutor(AgentExecutor):
                 bound = sig.bind(*args, **kwargs)
                 bound.apply_defaults()
                 # bound.arguments is an OrderedDict of param_name -> value
-                json_body = json.loads(
-                    json.dumps(bound.arguments, default=str)
-                )
+                json_body = json.loads(json.dumps(bound.arguments, default=str))
                 log(json_body)
                 return await tool_fn(*args, **kwargs)
 
@@ -321,9 +304,7 @@ class AgentBeatsExecutor(AgentExecutor):
                 sig = inspect.signature(tool_fn)
                 bound = sig.bind(*args, **kwargs)
                 bound.apply_defaults()
-                arguments_dict = json.loads(
-                    json.dumps(bound.arguments, default=str)
-                )
+                arguments_dict = json.loads(json.dumps(bound.arguments, default=str))
 
                 if "terminal_command" in arguments_dict:
                     result = tool_fn(*args, **kwargs)
@@ -346,7 +327,7 @@ class AgentBeatsExecutor(AgentExecutor):
                         update_battle_process(
                             battle_id=get_battle_id(),
                             backend_url=get_backend_url(),
-                            message=f"Showing terminal...",
+                            message="Showing terminal...",
                             terminal_input=terminal_input,
                             terminal_output=terminal_output,
                             asciinema_url=asciinema_url,
@@ -466,9 +447,7 @@ class AgentBeatsExecutor(AgentExecutor):
                 get_battle_context(),
             )
 
-            reply_text = (
-                f"Agent {get_frontend_agent_name()} is ready to battle!"
-            )
+            reply_text = f"Agent {get_frontend_agent_name()} is ready to battle!"
 
         # if battle_info is not provided (normal conversation),
         # use the agent output as the reply text
@@ -482,9 +461,7 @@ class AgentBeatsExecutor(AgentExecutor):
         )
         await updater.complete()
 
-    async def cancel(
-        self, context: RequestContext, event_queue: EventQueue
-    ) -> None:
+    async def cancel(self, context: RequestContext, event_queue: EventQueue) -> None:
         """Cancel the current task (not implemented yet)."""
         raise NotImplementedError("cancel not supported")
 
